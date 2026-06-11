@@ -4,13 +4,13 @@ import { getDatabase } from "firebase/database";
 // TODO: Replace the following with your app's Firebase project configuration
 // See: https://firebase.google.com/docs/web/learn-more#config-object
 const firebaseConfig = {
-  apiKey: "YOUR_API_KEY",
-  authDomain: "YOUR_AUTH_DOMAIN",
-  databaseURL: "YOUR_DATABASE_URL",
-  projectId: "YOUR_PROJECT_ID",
-  storageBucket: "YOUR_STORAGE_BUCKET",
-  messagingSenderId: "YOUR_MESSAGING_SENDER_ID",
-  appId: "YOUR_APP_ID"
+  apiKey: "AIzaSyDUgjgEaRErezcw8qknKcl9dpJaAf0gzx4",
+  authDomain: "medikit-dispenser.firebaseapp.com",
+  databaseURL: "https://medikit-dispenser-default-rtdb.firebaseio.com",
+  projectId: "medikit-dispenser",
+  storageBucket: "medikit-dispenser.firebasestorage.app",
+  messagingSenderId: "401406026510",
+  appId: "1:401406026510:web:57e2e8e6e4d17faf346d5f"
 };
 
 // Initialize Firebase
