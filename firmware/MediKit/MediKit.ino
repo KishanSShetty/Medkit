@@ -33,10 +33,10 @@ FirebaseAuth auth;
 FirebaseConfig config;
 
 // Schedule variables
-String targetTime = "";     // e.g., "13:00"
-int targetCompartment = -1; // 1 to 4
-bool doseDispensedToday = false;
-String lastDispensedDate = "";
+#include <vector>
+std::vector<String> compartmentTimings[5]; // index 1 to 4
+String lastDispensedTime[5] = {"", "", "", "", ""};
+String lastDispensedDate[5] = {"", "", "", "", ""};
 
 void connectToWiFi() {
   Serial.print("Connecting to WiFi");
@@ -49,28 +49,28 @@ void connectToWiFi() {
 }
 
 void setupNTP() {
+  Serial.print("Synchronizing time via NTP");
   configTime(gmtOffset_sec, daylightOffset_sec, ntpServer);
   struct tm timeinfo;
-  if (!getLocalTime(&timeinfo)) {
-    Serial.println("Failed to obtain time");
-    return;
+  int retry = 0;
+  while (!getLocalTime(&timeinfo) && retry < 15) {
+    Serial.print(".");
+    delay(1000);
+    retry++;
   }
-  Serial.println("Time synchronized.");
+  if (retry == 15) {
+    Serial.println("\nFailed to obtain time");
+  } else {
+    Serial.println("\nTime synchronized.");
+  }
 }
 
 void setupFirebase() {
   config.api_key = API_KEY;
   config.database_url = DATABASE_URL;
 
-  // Sign in anonymously for simplicity, or use email/pass if configured
-  if (Firebase.signUp(&config, &auth, "", "")) {
-    Serial.println("Firebase Auth Successful");
-  } else {
-    Serial.printf("Firebase Auth Failed: %s\n",
-                  config.signer.signupError.message.c_str());
-  }
-
-  config.token_status_callback = tokenStatusCallback;
+  // Since database rules are set to public read/write (test mode),
+  // we do not need to sign up or sign in.
   Firebase.begin(&config, &auth);
   Firebase.reconnectWiFi(true);
 }
@@ -96,14 +96,42 @@ void dispenseCompartment(int compartmentNumber) {
 
 void getScheduleFromFirebase() {
   if (Firebase.ready()) {
-    // We assume dashboard writes to /schedule/time and /schedule/compartment
-    if (Firebase.RTDB.getString(&fbdo, "/schedule/time")) {
-      targetTime = fbdo.stringData();
-      Serial.printf("Target Time: %s\n", targetTime.c_str());
-    }
-    if (Firebase.RTDB.getInt(&fbdo, "/schedule/compartment")) {
-      targetCompartment = fbdo.intData();
-      Serial.printf("Target Compartment: %d\n", targetCompartment);
+    if (Firebase.RTDB.getJSON(&fbdo, "/schedule/compartments")) {
+      FirebaseJson &json = fbdo.jsonObject();
+      FirebaseJsonData jsonData;
+      
+      for (int i = 1; i <= 4; i++) {
+        String path = "/" + String(i) + "/timings";
+        json.get(jsonData, path);
+        
+        // Clear previous timings for this compartment
+        compartmentTimings[i].clear();
+        
+        if (jsonData.success && jsonData.typeNum == FirebaseJson::JSON_ARRAY) {
+          FirebaseJsonArray arr;
+          jsonData.getArray(arr);
+          
+          for (size_t j = 0; j < arr.size(); j++) {
+            FirebaseJsonData item;
+            if (arr.get(item, j)) {
+              if (item.typeNum == FirebaseJson::JSON_STRING) {
+                compartmentTimings[i].push_back(item.stringValue);
+              }
+            }
+          }
+          
+          // Print debug info
+          Serial.printf("Compartment %d timings: ", i);
+          for (size_t j = 0; j < compartmentTimings[i].size(); j++) {
+            Serial.printf("%s ", compartmentTimings[i][j].c_str());
+          }
+          Serial.println();
+        } else {
+          Serial.printf("No timings found for compartment %d\n", i);
+        }
+      }
+    } else {
+      Serial.printf("Failed to get schedule JSON: %s\n", fbdo.errorReason().c_str());
     }
   }
 }
@@ -128,7 +156,7 @@ void loop() {
     lastFetchTime = millis();
   }
 
-  // Check current time against target time
+  // Check current time against target times for all compartments
   struct tm timeinfo;
   if (getLocalTime(&timeinfo)) {
     char timeStringBuff[6]; // "HH:MM"
@@ -139,16 +167,19 @@ void loop() {
     strftime(dateStringBuff, sizeof(dateStringBuff), "%Y-%m-%d", &timeinfo);
     String currentDate = String(dateStringBuff);
 
-    // Reset the daily dispense flag if it's a new day
-    if (currentDate != lastDispensedDate) {
-      doseDispensedToday = false;
-    }
-
-    if (currentTime == targetTime && !doseDispensedToday &&
-        targetCompartment >= 1 && targetCompartment <= 4) {
-      dispenseCompartment(targetCompartment);
-      doseDispensedToday = true;
-      lastDispensedDate = currentDate;
+    for (int i = 1; i <= 4; i++) {
+      for (size_t j = 0; j < compartmentTimings[i].size(); j++) {
+        String t = compartmentTimings[i][j];
+        // If current time matches one of the timings
+        if (currentTime == t) {
+          // Check if we already dispensed this compartment at this specific time today
+          if (!(lastDispensedDate[i] == currentDate && lastDispensedTime[i] == currentTime)) {
+            dispenseCompartment(i);
+            lastDispensedDate[i] = currentDate;
+            lastDispensedTime[i] = currentTime;
+          }
+        }
+      }
     }
   }
 
